@@ -435,6 +435,7 @@ async function onAction(action: string) {
   if (action === "close") return win.close();
   if (action === "launch") {
     confirmRestart = false;
+    autoTries = AUTO_MAX;
     return launch();
   }
   if (action === "fix-dns") return fixChatDns();
@@ -524,22 +525,50 @@ async function fixChatDns() {
   }
 }
 
-async function launch() {
+let autoTries = 0;
+let retryTimer: number | undefined;
+const AUTO_MAX = 3;
+
+function retryLaunch(reason: string) {
+  launching = false;
+  if (autoTries >= AUTO_MAX) {
+    setFlash(`couldn't restart riot after ${AUTO_MAX} tries: ${reason}`, true);
+    render();
+    return;
+  }
+  setFlash(`${reason}, retrying in 5s`, true);
+  render();
+  clearTimeout(retryTimer);
+  retryTimer = window.setTimeout(() => void autoLaunch(), 5000);
+}
+
+async function autoLaunch() {
+  if (launching || busy || runtime.valorantRunning || runtime.chatBlocked) return;
+  if (runtime.riotLockfile && runtime.proxyActive !== false && !chatFailed()) return;
+  autoTries += 1;
+  await launch(true);
+}
+
+async function launch(auto = false) {
+  clearTimeout(retryTimer);
   launching = true;
   launchStartedAt = Date.now();
   userStopped = false;
   render();
+  const startedAt = launchStartedAt;
   try {
     await call("launch_valorant", undefined, 20000);
     // Give up on the "launching" state if Riot never shows up.
     window.setTimeout(() => {
-      if (launching && !(runtime.riotLockfile && runtime.proxyActive !== false)) {
+      if (launching && launchStartedAt === startedAt && !(runtime.riotLockfile && runtime.proxyActive !== false)) {
+        if (auto) return retryLaunch("riot didn't come back linked");
         launching = false;
         setFlash("valorant didn't start (see logs/proxy.err.log)", true);
         render();
       }
-    }, 90000);
+    }, auto ? 25000 : 90000);
   } catch (err) {
+    if (auto) return retryLaunch(errText(err));
     launching = false;
     setFlash(errText(err), true);
     render();
@@ -605,6 +634,17 @@ async function poll() {
   if (!runtime.riotLockfile) {
     userStopped = false;
     startFailures = 0;
+  }
+  if (
+    autoTries === 0 &&
+    !launching &&
+    !busy &&
+    !userStopped &&
+    !runtime.valorantRunning &&
+    !runtime.chatBlocked &&
+    (!runtime.riotLockfile || openedOutside() || chatFailed())
+  ) {
+    void autoLaunch();
   }
   // Seamless: attach whenever Riot is running, unless the user stopped it
   // or the bot crashed three times in a row.
