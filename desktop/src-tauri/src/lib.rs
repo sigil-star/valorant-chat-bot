@@ -431,11 +431,13 @@ fn chat_domain_resolves() -> bool {
         .unwrap_or(false)
 }
 
+/// CSV output because the default table cuts names off at 25 characters, which
+/// hid VALORANT-Win64-Shipping.exe.
 #[cfg(windows)]
 fn process_running(image: &str) -> bool {
     use std::os::windows::process::CommandExt;
     Command::new("tasklist")
-        .args(["/FI", &format!("IMAGENAME eq {image}"), "/NH"])
+        .args(["/FI", &format!("IMAGENAME eq {image}"), "/NH", "/FO", "CSV"])
         .creation_flags(0x0800_0000)
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains(&image.to_ascii_lowercase()))
@@ -533,8 +535,9 @@ fn build_runtime_status(root: &Path) -> RuntimeStatus {
             let blocked = p.get("dns_ok").and_then(Value::as_bool) == Some(false);
             status.chat_blocked = blocked && !status.proxy_chat && !chat_domain_resolves();
         }
-        status.valorant_running = process_running("VALORANT-Win64-Shipping.exe");
     }
+    // checked even without Riot: the game can outlive a Riot Client crash
+    status.valorant_running = process_running("VALORANT-Win64-Shipping.exe");
 
     // A dead hub leaves its last status file behind: only trust it while attached.
     if let Some(v) = file.as_ref().filter(|_| attached) {
@@ -811,6 +814,25 @@ fn base64_utf16le(text: &str) -> String {
     out
 }
 
+/// Games that restarting the Riot Client would close or disconnect.
+const RIOT_GAMES: [(&str, &str); 5] = [
+    ("VALORANT-Win64-Shipping.exe", "valorant"),
+    ("VALORANT.exe", "valorant"),
+    ("LeagueClient.exe", "league of legends"),
+    ("League of Legends.exe", "league of legends"),
+    ("LoR.exe", "legends of runeterra"),
+];
+
+/// The Riot game running right now, or "". Asked just before an automatic restart.
+#[tauri::command(async)]
+fn running_riot_game() -> String {
+    RIOT_GAMES
+        .iter()
+        .find(|(image, _)| process_running(image))
+        .map(|(_, name)| name.to_string())
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 fn launch_valorant(app: tauri::AppHandle) -> Result<String, AppError> {
     let root = project_root(&app)?;
@@ -895,6 +917,7 @@ pub fn run() {
             start_hub,
             stop_hub,
             launch_valorant,
+            running_riot_game,
             fix_chat_dns,
             list_commands
         ])
@@ -972,6 +995,25 @@ mod proxy_tests {
         // [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("hi!"))
         assert_eq!(base64_utf16le("hi!"), "aABpACEA");
         assert_eq!(base64_utf16le("ab"), "YQBiAA==");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sees_processes_with_long_names() {
+        let name = format!("LEDTEST-Win64-Shipping-{}.exe", std::process::id());
+        let exe = std::env::temp_dir().join(&name);
+        fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        assert!(!process_running(&name));
+        let mut child = Command::new(&exe)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let seen = process_running(&name);
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_file(&exe);
+        assert!(seen);
     }
 
     #[cfg(windows)]

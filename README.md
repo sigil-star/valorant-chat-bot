@@ -42,6 +42,8 @@ For development, copy `config.example.toml` to `config.toml` in the repo root an
 
 For stats commands, paste a HenrikDev key in settings. Keys are free at https://api.henrikdev.xyz/dashboard/. The key is stored only in your local `config.toml`, which is git-ignored.
 
+When the app opens, it starts Riot through the proxy if Riot is closed or was opened some other way. It never does this while a Riot game is running. Turn it off with **start riot with app** in settings.
+
 ## Commands
 
 | Group | Commands |
@@ -101,4 +103,4 @@ py -3 scripts/preview_art.py skull -a # print every frame of an animation
 - Background chibi Jett art by [kuro_momo3](https://x.com/kuro_momo3).
 - The proxy approach and its localhost certificate come from [Deceive](https://github.com/molenzwiebel/Deceive) by molenzwiebel.
 - Stats from the [HenrikDev Valorant API](https://github.com/Henrik-3/unofficial-valorant-api).
-- Thanks to [kylr72398123](https://github.com/kylr72398123) for fixing Riot Client installs on other drives and the crash before chat connects, and for the hosts-file fix above.
+- Thanks to [kylr72398123](https://github.com/kylr72398123) for fixing Riot Client installs on other drives and the crash before chat connects, for the hosts-file fix above, and for starting Riot with the app.

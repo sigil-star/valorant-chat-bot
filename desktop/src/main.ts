@@ -87,6 +87,8 @@ const icons = {
 
 // ── state ──
 const THEME_KEY = "valorant-chat-theme";
+const AUTO_KEY = "valorant-chat-auto-connect";
+let autoConnect = localStorage.getItem(AUTO_KEY) !== "off";
 let theme: "dark" | "light" = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
 document.documentElement.setAttribute("data-theme", theme);
 
@@ -136,6 +138,9 @@ let polling = false;
 function status(): { tone: "off" | "warn" | "on"; title: string; sub: string } {
   if (pollFailures >= 3) return { tone: "off", title: "can't read bot status", sub: "retrying…" };
   if (launching && !runtime.riotLockfile) return { tone: "warn", title: "launching valorant…", sub: "" };
+  if (!runtime.riotLockfile && runtime.valorantRunning) {
+    return { tone: "off", title: "riot client closed while valorant is running", sub: "restart both here when your match is over" };
+  }
   if (!runtime.riotLockfile) return { tone: "off", title: "valorant is closed", sub: "" };
   if (launching) return { tone: "warn", title: "restarting through the app…", sub: "" };
   if (openedOutside()) {
@@ -189,7 +194,7 @@ function primaryButton() {
   if (runtime.chatBlocked && !launching) {
     return `<button class="btn" data-action="fix-dns" ${busy ? "disabled" : ""}>${busy ? "…" : "fix"}</button>`;
   }
-  if (openedOutside() || chatFailed() || (launching && runtime.riotLockfile)) {
+  if (openedOutside() || chatFailed() || (runtime.valorantRunning && !runtime.riotLockfile) || (launching && runtime.riotLockfile)) {
     if (launching) return `<button class="btn" disabled>…</button>`;
     if (!runtime.valorantRunning) return `<button class="btn" data-action="launch">restart riot client</button>`;
     return confirmRestart
@@ -260,6 +265,7 @@ function settingsView() {
       ${row("cooldown", `<input class="field field--num" type="number" min="0" max="120" data-field="cooldownUser" value="${settings.cooldownUser}" /> s`)}
       ${row("HenrikDev key", key)}
       ${row("chat log", toggle("logEnabled", settings.logEnabled))}
+      ${row("start riot with app", `<button class="link" data-action="auto-connect">${autoConnect ? "on" : "off"}</button>`)}
       ${row("theme", `<button class="link" data-action="theme">${theme}</button>`)}
     </div>`;
 }
@@ -435,7 +441,6 @@ async function onAction(action: string) {
   if (action === "close") return win.close();
   if (action === "launch") {
     confirmRestart = false;
-    autoTries = AUTO_MAX;
     return launch();
   }
   if (action === "fix-dns") return fixChatDns();
@@ -466,6 +471,12 @@ async function onAction(action: string) {
   if (action === "clear-key") {
     settings.clearHenrikKey = true;
     return persist(true);
+  }
+  if (action === "auto-connect") {
+    autoConnect = !autoConnect;
+    localStorage.setItem(AUTO_KEY, autoConnect ? "on" : "off");
+    if (!autoConnect) clearTimeout(retryTimer);
+    return render();
   }
   if (action === "theme") {
     theme = theme === "dark" ? "light" : "dark";
@@ -525,6 +536,7 @@ async function fixChatDns() {
   }
 }
 
+let autoChecked = false; // only when the app opens, so closing Riot later stays closed
 let autoTries = 0;
 let retryTimer: number | undefined;
 const AUTO_MAX = 3;
@@ -543,8 +555,19 @@ function retryLaunch(reason: string) {
 }
 
 async function autoLaunch() {
-  if (launching || busy || runtime.valorantRunning || runtime.chatBlocked) return;
-  if (runtime.riotLockfile && runtime.proxyActive !== false && !chatFailed()) return;
+  const unneeded = () =>
+    !autoConnect || launching || busy || runtime.valorantRunning || runtime.chatBlocked ||
+    (runtime.riotLockfile && !openedOutside() && !chatFailed());
+  if (unneeded()) return;
+  // Restarting Riot closes its games. If that can't be ruled out, leave it to the button.
+  let game: string;
+  try {
+    game = await call<string>("running_riot_game", undefined, 10000);
+  } catch {
+    return;
+  }
+  if (game) return setFlash(`${game} is running, so riot wasn't restarted`);
+  if (unneeded()) return;
   autoTries += 1;
   await launch(true);
 }
@@ -566,7 +589,7 @@ async function launch(auto = false) {
         setFlash("valorant didn't start (see logs/proxy.err.log)", true);
         render();
       }
-    }, auto ? 25000 : 90000);
+    }, 90000);
   } catch (err) {
     if (auto) return retryLaunch(errText(err));
     launching = false;
@@ -635,16 +658,9 @@ async function poll() {
     userStopped = false;
     startFailures = 0;
   }
-  if (
-    autoTries === 0 &&
-    !launching &&
-    !busy &&
-    !userStopped &&
-    !runtime.valorantRunning &&
-    !runtime.chatBlocked &&
-    (!runtime.riotLockfile || openedOutside() || chatFailed())
-  ) {
-    void autoLaunch();
+  if (!autoChecked) {
+    autoChecked = true;
+    await autoLaunch(); // decide this before attaching the bot below
   }
   // Seamless: attach whenever Riot is running, unless the user stopped it
   // or the bot crashed three times in a row.
