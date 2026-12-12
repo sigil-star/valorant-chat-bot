@@ -48,6 +48,7 @@ const GROUPS: [string, string][] = [
   ["banner", "banner"],
   ["callouts", "callouts"],
   ["art", "art"],
+  ["mini", "one-line"],
   ["games", "games"],
   ["text", "text"],
   ["stats", "stats"],

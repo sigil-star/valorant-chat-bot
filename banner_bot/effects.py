@@ -13,7 +13,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
-from . import art
+from . import art, mini
 from .animator import ScrollConfig, iter_scroll_frames
 from .font import render_banner
 
@@ -99,6 +99,10 @@ async def _play_single(
                 i = len(frames) - 1
                 continue
         i += 1
+    if mid and len(frames) > 1:
+        # same as _play_multiline: the last edit only draws once another follows
+        await asyncio.sleep(min(delay, 0.4))
+        await _send(send_fn, _nudge(frames[-1]), mid)
     return mid
 
 
@@ -306,7 +310,7 @@ COMMANDS: list[Command] = [
     Command("wave", "text riding a wave", lambda a, r: art.frames_wave(a or "GLHF"), sample_arg="GLHF", group="callouts"),
     Command("flip", "flashing inverted text", lambda a, r: art.frames_flip(a or "GG"), aliases=("invert",), sample_arg="EZ", group="callouts"),
     # sprites
-    Command("skull", "skull with glowing eyes", lambda a, r: art.frames_skull(a), aliases=("dead", "rip"), group="art"),
+    Command("skull", "skull with glowing eyes", lambda a, r: art.frames_skull(a), aliases=("dead",), group="art"),
     Command("heart", "beating heart", lambda a, r: art.frames_heart(a), aliases=("love",), sample_arg="TY", group="art"),
     Command("crown", "crown + MVP", lambda a, r: art.frames_crown(a.upper()), aliases=("mvp", "king"), group="art"),
     Command("fire", "flames", lambda a, r: art.frames_fire(a), aliases=("lit", "onfire"), group="art"),
@@ -333,9 +337,37 @@ COMMANDS: list[Command] = [
     Command("dice", "roll a die", lambda a, r: _first(art.frames_dice(a, r)), aliases=("roll",), group="games", loop_from=ONCE),
     Command("coin", "flip a coin", lambda a, r: _first(art.frames_coin(a, r)), aliases=("flipcoin",), group="games", loop_from=ONCE),
     Command("8ball", "answers a yes/no question", text=lambda a, r: f"🎱 {r.choice(_8BALL)}", group="games"),
-    # one-line effects (render fine: no alignment needed)
+    # one-line emotes
+    Command("hi", "waves hello", line=mini.frames("hi"), aliases=("hello",), group="mini", loop_from=1),
+    Command("hug", "two friends hugging", line=mini.frames("hug"), group="mini", loop_from=3),
+    Command("kiss", "blows a kiss", line=mini.frames("kiss"), aliases=("mwah",), group="mini", loop_from=ONCE),
+    Command("hearts", "row of hearts", line=mini.frames("hearts"), group="mini"),
+    Command("nya", "tiny cat", line=mini.frames("nya"), aliases=("neko",), group="mini"),
+    Command("dance", "dancing emoticon", line=_build_dance_frames, group="mini"),
+    Command("party", "celebrating", line=mini.frames("party"), aliases=("yay",), group="mini"),
+    Command("shrug", "shrugs", line=mini.frames("shrug"), aliases=("idk",), group="mini", loop_from=2),
+    Command("cry", "crying", line=mini.frames("cry"), aliases=("sad",), group="mini", loop_from=2),
+    Command("rage", "getting angrier", line=mini.frames("rage"), aliases=("mad",), group="mini", loop_from=2),
+    Command("sleep", "falls asleep", line=mini.frames("sleep"), aliases=("zzz", "afk"), group="mini", loop_from=1),
+    Command("pew", "shoots someone", line=mini.frames("pew"), aliases=("shoot",), group="mini", loop_from=ONCE),
+    Command("table", "flips a table", line=mini.frames("table"), aliases=("tableflip",), group="mini", loop_from=ONCE),
+    Command("fish", "swimming fish", line=mini.frames("fish"), group="mini"),
+    Command("rose", "growing rose", line=mini.frames("rose"), aliases=("flower",), group="mini", loop_from=ONCE),
+    Command("mouse", "mouse escaping a cat", line=mini.frames("mouse"), group="mini", loop_from=ONCE),
+    Command("shark", "shark attack", line=mini.frames("shark"), group="mini", loop_from=ONCE),
+    Command("crab", "snapping crab", line=mini.frames("crab"), group="mini"),
+    Command("worm", "inching worm", line=mini.frames("worm"), group="mini"),
+    Command("spider", "creepy spider", line=mini.frames("spider"), group="mini"),
+    Command("monkey", "cheeky monkey", line=mini.frames("monkey"), aliases=("ape",), group="mini"),
+    Command("pig", "oinking pig", line=mini.frames("pig"), aliases=("oink",), group="mini"),
+    Command("robot", "beeping robot", line=mini.frames("robot"), aliases=("beep",), group="mini"),
+    Command("vibe", "listening to music", line=mini.frames("vibe"), aliases=("music",), group="mini"),
+    Command("rock", "rock on", line=mini.frames("rock"), aliases=("metal",), group="mini"),
+    Command("punch", "knocks someone out", line=mini.frames("punch"), aliases=("ko",), group="mini", loop_from=ONCE),
+    Command("sword", "draws a sword", line=mini.frames("sword"), aliases=("blade",), group="mini", loop_from=ONCE),
+    Command("coffee", "coffee break", line=mini.frames("coffee"), aliases=("brb",), group="mini", loop_from=ONCE),
+    # one-line text effects
     Command("sparkle", "sparkly text", line=_build_sparkle_frames, group="text"),
-    Command("dance", "dancing emoticon", line=_build_dance_frames, group="text"),
     Command("loading", "loading bar", line=_build_loading_frames, aliases=("load",), group="text", loop_from=ONCE),
     Command("type", "typewriter text", line=_build_typewriter_frames, delay=0.45, group="text", loop_from=ONCE),
 ]
@@ -349,9 +381,15 @@ for _c in COMMANDS:
 _BY_NAME[";whoisdaddy"] = Command("whoisdaddy", "", text=lambda a, r: "mantras#lol is my daddy!", group="")
 
 
+MAX_HELP = 480  # longest message known to send
+
+
 def help_text(disabled: frozenset[str] = frozenset()) -> str:
     names = " ".join(";" + c.name for c in COMMANDS if c.name not in disabled)
-    return f";banner <text> {names}"[:400]
+    text = f";banner <text> {names}"
+    if len(text) > MAX_HELP:  # drop whole names, never half of one
+        text = text[: MAX_HELP - 4].rsplit(" ", 1)[0] + " ..."
+    return text
 
 
 def catalog() -> list[dict[str, str]]:

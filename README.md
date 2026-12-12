@@ -50,10 +50,11 @@ For stats commands, paste a HenrikDev key in settings. Keys are free at https://
 | callouts | `;gg` `;ez` `;nt` `;wp` `;ty` `;ace` `;count` `;wave` `;flip` |
 | art | `;skull` `;heart` `;crown` `;fire` `;cat` `;bunny` `;ghost` `;frog` `;jett` `;star` `;spike` `;xhair` `;matrix` `;rocket` `;trophy` `;thumbs` `;smile` `;eyes` `;bolt` `;rip` `;radar` `;hp` `;clutch` |
 | games | `;dice` `;coin` `;8ball` |
-| text | `;sparkle` `;dance` `;loading` `;type` |
+| one-line | `;hi` `;hug` `;kiss` `;hearts` `;nya` `;dance` `;party` `;shrug` `;cry` `;rage` `;sleep` `;pew` `;table` `;fish` `;rose` `;mouse` `;shark` `;crab` `;worm` `;spider` `;monkey` `;pig` `;robot` `;vibe` `;rock` `;punch` `;sword` `;coffee` |
+| text | `;sparkle` `;loading` `;type` |
 | stats | `;rank` `;last` `;form` `;agents` `;roster` |
 
-Most art commands take an optional caption, e.g. `;skull GG`. Stats commands answer for whoever typed them, or for `Name#TAG` if given. Any command can be turned off in the app.
+Most art and one-line commands take an optional caption, e.g. `;skull GG` or `;hug jett`. Stats commands answer for whoever typed them, or for `Name#TAG` if given. Any command can be turned off in the app.
 
 ## Configuration
 
