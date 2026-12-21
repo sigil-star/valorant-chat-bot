@@ -29,6 +29,8 @@ type RuntimeStatus = {
   chatBlocked?: boolean;
   /** Why Riot's chat didn't get through the proxy. */
   chatError?: string;
+  /** Why the proxy the app started stopped, if it failed. */
+  launchError?: string;
   valorantRunning?: boolean;
   gameName: string;
   gameTag: string;
@@ -138,6 +140,7 @@ let polling = false;
 function status(): { tone: "off" | "warn" | "on"; title: string; sub: string } {
   if (pollFailures >= 3) return { tone: "off", title: "can't read bot status", sub: "retrying…" };
   if (launching && !runtime.riotLockfile) return { tone: "warn", title: "launching valorant…", sub: "" };
+  if (runtime.launchError && !runtime.riotLockfile) return { tone: "off", title: "riot didn't start", sub: runtime.launchError };
   if (!runtime.riotLockfile && runtime.valorantRunning) {
     return { tone: "off", title: "riot client closed while valorant is running", sub: "restart both here when your match is over" };
   }
@@ -591,7 +594,7 @@ async function launch(auto = false) {
       }
     }, 90000);
   } catch (err) {
-    if (auto) return retryLaunch(errText(err));
+    // the proxy itself failed, so trying again won't help
     launching = false;
     setFlash(errText(err), true);
     render();
@@ -648,6 +651,12 @@ async function poll() {
     return;
   } finally {
     polling = false;
+  }
+  // A proxy that died won't start Riot: stop waiting, and don't retry what can't work.
+  if (launching && runtime.launchError) {
+    launching = false;
+    autoTries = AUTO_MAX;
+    clearTimeout(retryTimer);
   }
   // The new proxy is up within a second while the old Riot is still closing,
   // so give the restart a few seconds before trusting "riot + proxy" again.

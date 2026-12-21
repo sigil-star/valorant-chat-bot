@@ -118,9 +118,16 @@ def _ensure_public_localhost_cert(cache_dir: Path) -> tuple[Path, Path]:
 
     if need_download:
         http = urllib3.PoolManager()
-        resp = http.request("GET", LOCAL_TLS_PFX_URL, timeout=15.0)
+        blocked = (
+            "couldn't download the chat certificate from mln.cx; "
+            "a firewall, DNS filter or antivirus may be blocking it"
+        )
+        try:
+            resp = http.request("GET", LOCAL_TLS_PFX_URL, timeout=15.0, retries=2)
+        except urllib3.exceptions.HTTPError as exc:
+            raise RuntimeError(f"{blocked} ({type(exc).__name__})") from exc
         if resp.status != 200:
-            raise RuntimeError(f"Failed to fetch chat cert: HTTP {resp.status}")
+            raise RuntimeError(f"{blocked} (HTTP {resp.status})")
         key, cert, chain = pkcs12.load_key_and_certificates(resp.data, None)
         if key is None or cert is None:
             raise RuntimeError("Invalid PFX certificate bundle")
@@ -652,7 +659,7 @@ def launch_valorant_with_proxy(config_port: int) -> subprocess.Popen[bytes]:
     exe = find_riot_client_exe()
     if exe is None:
         raise FileNotFoundError(
-            "RiotClientServices.exe not found (checked RiotClientInstalls.json and C:\\Riot Games\\Riot Client\\)"
+            "couldn't find the Riot Client; open it yourself once so Riot records where it's installed"
         )
     # Close any running Valorant / Riot Client (e.g. opened on Windows start-up)
     # so it restarts with our --client-config-url and the game's chat goes

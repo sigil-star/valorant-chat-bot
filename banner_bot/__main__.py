@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 from pathlib import Path
 
 from .animator import join_frame
@@ -150,6 +151,13 @@ def main(argv: list[str] | None = None) -> int:
             asyncio.run(_run_proxy())
         except KeyboardInterrupt:
             pass
+        except Exception as exc:
+            import traceback
+
+            traceback.print_exc()
+            # the app shows this last line as the reason
+            print(f"proxy stopped: {exc}", file=sys.stderr, flush=True)
+            return 1
         return 0
 
     if args.cmd == "demo":

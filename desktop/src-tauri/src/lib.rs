@@ -376,6 +376,8 @@ pub struct RuntimeStatus {
     /// Why Riot's chat didn't get through the proxy, if the proxy saw it fail.
     pub chat_error: String,
     pub valorant_running: bool,
+    /// Why the proxy launched by the app stopped, if it failed.
+    pub launch_error: String,
     pub riot_session: bool,
     pub game_name: String,
     pub game_tag: String,
@@ -667,10 +669,44 @@ fn resolve_python(root: &Path) -> Result<(PathBuf, Vec<String>), AppError> {
     ))
 }
 
+/// The proxy the app last launched, and why it failed if it did.
+#[derive(Default)]
+struct ProxyProcess(std::sync::Mutex<(Option<std::process::Child>, String)>);
+
+/// A proxy that exits with an error never starts Riot; say why instead of
+/// leaving the app waiting for it.
+fn proxy_failure(app: &tauri::AppHandle, logs: &Path) -> String {
+    let state = app.state::<ProxyProcess>();
+    let Ok(mut guard) = state.0.lock() else {
+        return String::new();
+    };
+    let (child, error) = &mut *guard;
+    if let Some(code) = child.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
+        *child = None;
+        if !code.success() {
+            *error = failure_reason(&log_tail(&logs.join("proxy.err.log")));
+        }
+    }
+    error.clone()
+}
+
+/// The proxy's last error line, put plainly.
+fn failure_reason(tail: &str) -> String {
+    match tail.strip_prefix("proxy stopped: ") {
+        Some(reason) => reason.to_string(),
+        None if tail.starts_with("no output") => {
+            "the proxy closed without an error; antivirus may have blocked banner-bot".into()
+        }
+        None => tail.to_string(),
+    }
+}
+
 #[tauri::command]
 fn get_runtime_status(app: tauri::AppHandle) -> Result<RuntimeStatus, AppError> {
     let root = project_root(&app)?;
-    Ok(build_runtime_status(&root))
+    let mut status = build_runtime_status(&root);
+    status.launch_error = proxy_failure(&app, &root.join("logs"));
+    Ok(status)
 }
 
 #[tauri::command]
@@ -860,15 +896,26 @@ fn launch_valorant(app: tauri::AppHandle) -> Result<String, AppError> {
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
 
+    let state = app.state::<ProxyProcess>();
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = (None, String::new());
+    }
     let mut child = spawn_detached(&mut cmd).map_err(|e| {
-        AppError::Message(format!("failed to launch proxy ({}): {e}", bin.display()))
+        AppError::Message(format!(
+            "couldn't start the proxy: {e} (antivirus may have blocked {})",
+            bin.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        ))
     })?;
     std::thread::sleep(std::time::Duration::from_millis(900));
     if let Ok(Some(code)) = child.try_wait() {
-        return Err(AppError::Message(format!(
-            "launcher exited ({code}): {}",
-            log_tail(&logs.join("proxy.err.log"))
-        )));
+        if let Ok(mut guard) = state.0.lock() {
+            guard.0 = Some(child);
+        }
+        let reason = proxy_failure(&app, &logs);
+        return Err(AppError::Message(if reason.is_empty() { format!("proxy exited ({code})") } else { reason }));
+    }
+    if let Ok(mut guard) = state.0.lock() {
+        guard.0 = Some(child);
     }
 
     Ok("launching valorant via proxy…".into())
@@ -908,6 +955,7 @@ fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ProxyProcess::default())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -989,6 +1037,19 @@ mod safety_tests {
 #[cfg(test)]
 mod proxy_tests {
     use super::*;
+
+    #[test]
+    fn proxy_failure_is_put_plainly() {
+        let dir = std::env::temp_dir().join(format!("vc-tail-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("proxy.err.log");
+        fs::write(&log, "Traceback (most recent call last):\n  ...\nFileNotFoundError: x\nproxy stopped: couldn't find the Riot Client\n\n").unwrap();
+        assert_eq!(failure_reason(&log_tail(&log)), "couldn't find the Riot Client");
+        fs::write(&log, "").unwrap();
+        assert!(failure_reason(&log_tail(&log)).contains("antivirus"));
+        assert_eq!(failure_reason("OSError: boom"), "OSError: boom");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn base64_matches_powershell() {
