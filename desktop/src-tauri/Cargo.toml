@@ -1,6 +1,6 @@
 [package]
 name = "led-desk"
-version = "0.1.10"
+version = "0.1.11"
 description = "Minimal Valorant chat command desk"
 edition = "2021"
 

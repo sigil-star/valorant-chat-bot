@@ -617,22 +617,23 @@ class RiotXmppProxy:
         return mid
 
 
-def _process_alive(pid: int, image_hint: str = "") -> bool:
-    quiet = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+def _tasklist(*args: str) -> str:
+    # tasklist writes in the system's language and code page (e.g. Japanese
+    # "no tasks" messages); only the ASCII image names and PIDs matter here.
     out = subprocess.run(
-        ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
-        capture_output=True, text=True, creationflags=quiet, check=False,
+        ["tasklist", *args], capture_output=True, check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout
+    return out.decode("utf-8", errors="replace")
+
+
+def _process_alive(pid: int, image_hint: str = "") -> bool:
+    out = _tasklist("/FI", f"PID eq {pid}", "/NH", "/FO", "CSV")
     return f'"{pid}"' in out and image_hint.lower() in out.lower()
 
 
 def riot_client_running() -> bool:
-    quiet = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    out = subprocess.run(
-        ["tasklist", "/FI", "IMAGENAME eq RiotClientServices.exe", "/NH"],
-        capture_output=True, text=True, creationflags=quiet, check=False,
-    ).stdout
-    return "RiotClientServices" in out
+    return "RiotClientServices" in _tasklist("/FI", "IMAGENAME eq RiotClientServices.exe", "/NH")
 
 
 def replace_previous_proxy(pid_file: Path) -> None:
@@ -678,11 +679,7 @@ def launch_valorant_with_proxy(config_port: int) -> subprocess.Popen[bytes]:
     )
     if killed.returncode == 0:  # something was running: wait for it to really exit
         for _ in range(40):
-            alive = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq RiotClientServices.exe", "/NH"],
-                capture_output=True, text=True, creationflags=quiet,
-            ).stdout
-            if "RiotClientServices" not in alive:
+            if not riot_client_running():
                 break
             time.sleep(0.25)
         time.sleep(1.5)  # let Riot release its lockfile and ports
